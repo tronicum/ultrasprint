@@ -5,11 +5,11 @@ const W = 1000, H = 640, N = 480;
 const COLORS = ['#ff4a3d', '#3d8bff', '#ffd23d', '#3dff7a'];
 const BOT_NAMES = ['TURBO', 'NITRO', 'DRIFTER', 'ZAP'];
 const LEVELS = ['EASY', 'NORMAL', 'HARD', 'INSANE'];
-const SKILL = [.62, .78, .9, 1.02];         // target speed relative to the car's top speed
-const WOBBLE = [.28, .12, .04, 0];          // steering noise
-const MISTAKE = [.35, .12, .04, 0];         // brain-fades per second
-const CAUTION = [1.4, 1.1, 1, .88];         // how much corners slow them
-const CATCHUP = [.7, .35, .12, 0];          // rubber banding strength vs. the leading human
+const SKILL = [.62, .78, .9, .965];         // target speed relative to the car's top speed
+const WOBBLE = [.28, .12, .04, .02];          // steering noise
+const MISTAKE = [.35, .12, .04, .015];         // brain-fades per second
+const CAUTION = [1.4, 1.1, 1, .92];         // how much corners slow them
+const CATCHUP = [.7, .35, .12, .12];          // rubber banding strength vs. the leading human
 
 const TRACKS = typeof module !== 'undefined' ? require('./tracks.js') : root.TRACK_DEFS;
 
@@ -83,7 +83,7 @@ function newRace(trackIdx, laps, entries, opts) {
   for (let i = 0; i < 4; i++) {
     const e = entries[i] || { name: BOT_NAMES[i], human: false };
     let u = e.human ? e.u : null;
-    if (!u) { const b0 = [0, avg, Math.min(3, avg + 1), 3][L]; u = { g: b0, a: b0, s: b0 }; const k = 'gas'[Math.random() * 3 | 0]; if (L && b0 < 3 && Math.random() < .5) u[k]++; }
+    if (!u) { const b0 = [0, avg, Math.min(3, avg + 1), Math.min(3, avg + 2)][L]; u = { g: b0, a: b0, s: b0 }; const k = 'gas'[Math.random() * 3 | 0]; if (L && b0 < 3 && Math.random() < .5) u[k]++; }
     u = { g: clamp(u.g | 0, 0, 3), a: clamp(u.a | 0, 0, 3), s: clamp(u.s | 0, 0, 3) };
     const off = 8 + i * 5, j = N - off, q = at(tr, j, (i % 2 ? 1 : -1) * 14);
     cars.push({

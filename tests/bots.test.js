@@ -34,8 +34,9 @@ S.TRACKS.forEach((def, ti) => {
       }
       med.push(median(times));
     }
+    // EASY→NORMAL→HARD are clearly separated; INSANE is faster than HARD but deliberately only a bit (beatable by a good human)
     for (let L = 1; L < 4; L++)
-      assert.ok(med[L] < med[L - 1] * .92, `${S.LEVELS[L]} (${med[L].toFixed(0)}s) not clearly faster than ${S.LEVELS[L - 1]} (${med[L - 1].toFixed(0)}s)`);
+      assert.ok(med[L] < med[L - 1] * (L === 3 ? .96 : .92), `${S.LEVELS[L]} (${med[L].toFixed(0)}s) not clearly faster than ${S.LEVELS[L - 1]} (${med[L - 1].toFixed(0)}s)`);
   });
 });
 
@@ -44,15 +45,15 @@ test('bot upgrades scale with the level', () => {
   seed(5);
   const sum = a => a.reduce((x, y) => x + y, 0) / a.length;
   const m = [0, 1, 2, 3].map(L => sum(lv(L)));
-  assert.ok(m[0] < 1 && m[3] >= 9, `EASY bots should have ~no upgrades, INSANE maxed (got ${m.map(x => x.toFixed(1))})`);
+  assert.ok(m[0] < 1 && m[3] >= 6 && m[3] <= 8, `EASY bots ~no upgrades, INSANE strong but not maxed (got ${m.map(x => x.toFixed(1))})`);
   assert.ok(m[0] <= m[1] && m[1] <= m[2] && m[2] <= m[3]);
 });
 
-test('a human is never overtaken by catch-up cheating on INSANE (no rubber band)', () => {
+test('INSANE only has a mild catch-up (idle human does not make bots crawl)', () => {
   seed(9);
   const g = S.newRace(0, 3, [{ name: 'h', human: true }], { bots: 3 });
   g.ph = 'race'; // human stands still: INSANE bots must not slow down for him
   for (let i = 0; i < 60 * 20; i++) S.step(g, 1 / 60);
   const bots = g.cars.filter(c => !c.human);
-  assert.ok(Math.min(...bots.map(c => c.cum)) > 600, 'INSANE bots slowed down while the human idled');
+  assert.ok(Math.min(...bots.map(c => c.cum)) > 600, 'INSANE bots slowed down too much while the human idled');
 });

@@ -14,7 +14,8 @@ const profiles = (() => { let p = []; try { p = JSON.parse(localStorage.getItem(
 const saveProf = () => { try { localStorage.setItem(PROF, JSON.stringify(profiles)); } catch (e) {} };
 const UP_COST = 3, UPG = [['g', 'GRIP', 'weniger Rutschen, bessere Kurven'], ['a', 'MOTOR', 'schnellere Beschleunigung'], ['s', 'TOPSPEED', 'höhere Höchstgeschwindigkeit']];
 const uOf = i => cfg.upg ? profiles[i].u : { g: 0, a: 0, s: 0 };
-const save = () => { try { localStorage.setItem('ultrasprint', JSON.stringify(cfg)); } catch (e) {} };
+const urlOnly = {}; // settings forced by a ?track= / ?laps= link: valid for this visit, never saved
+const save = () => { try { localStorage.setItem('ultrasprint', JSON.stringify(Object.assign({}, cfg, urlOnly))); } catch (e) {} };
 
 let game = null;       // current Sim state
 let mode = 'demo';     // demo | local | host | client
@@ -426,6 +427,8 @@ ui.addEventListener('click', e => {
   initAudio();
   const nm = $('#nm'); if (nm) { cfg.name = nm.value.trim().toUpperCase().slice(0, 8); save(); }
   const T = TRACKS.length;
+  if (a === 'tprev' || a === 'tnext') { delete urlOnly.track; }
+  if (a === 'lprev' || a === 'lnext') { delete urlOnly.laps; }
   if (a === 'tprev' || a === 'tnext') { cfg.track = (cfg.track + (a === 'tnext' ? 1 : T - 1)) % T; save(); if (net.peer) screenLobby(); else screenMain(); }
   else if (a === 'lprev' || a === 'lnext') { cfg.laps = Math.max(1, Math.min(9, cfg.laps + (a === 'lnext' ? 1 : -1))); save(); if (net.peer) screenLobby(); else screenMain(); }
   else if (a === 'bprev' || a === 'bnext') { cfg.bots = (cfg.bots + (a === 'bnext' ? 1 : 3)) % 4; save(); if (net.peer) screenLobby(); else screenMain(); }
@@ -868,8 +871,9 @@ window.__us = { mus, get ac() { return ac; } }; // debug handle for tests
 resize(); startDemo(); screenMain();
 { // deep link for testing: ?go=solo&track=2&laps=1
   const q = new URLSearchParams(location.search);
-  if (q.has('track')) cfg.track = Math.max(0, Math.min(TRACKS.length - 1, +q.get('track') || 0));
-  if (q.has('laps')) cfg.laps = Math.max(1, Math.min(9, +q.get('laps') || 3));
+  if (q.has('track')) { urlOnly.track = cfg.track; cfg.track = Math.max(0, Math.min(TRACKS.length - 1, +q.get('track') || 0)); }
+  if (q.has('laps')) { urlOnly.laps = cfg.laps; cfg.laps = Math.max(1, Math.min(9, +q.get('laps') || 3)); }
+  screenMain(); // redraw with the link's values
   if (q.get('go') === 'solo') startLocal(1);
   if (q.has('help')) screenHelp(+q.get('help') || 0);
   if (q.get('go') === 'local') startLocal(Math.max(2, Math.min(3, +q.get('n') || 2)));
