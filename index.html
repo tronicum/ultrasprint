@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>ULTRASPRINT</title>
+<meta name="theme-color" content="#0b0d12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="touch" hidden>
+  <div class="pad left"><button id="tl">◀</button><button id="tr">▶</button></div>
+  <div class="pad right"><button id="tb">BREMS</button><button id="tg">GAS</button></div>
+</div>
+<button id="menuBtn" hidden aria-label="Pause / Menü">☰</button>
+<div id="ui"></div>
+<div id="hint"></div>
+<div id="toast" hidden></div>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+<script src="tracks.js" defer></script>
+<script src="sim.js" defer></script>
+<script src="main.js" defer></script>
+</body>
+</html>
