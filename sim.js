@@ -5,12 +5,12 @@ const W = 1000, H = 640, N = 480;
 const COLORS = ['#ff4a3d', '#3d8bff', '#ffd23d', '#3dff7a'];
 const BOT_NAMES = ['TURBO', 'NITRO', 'DRIFTER', 'ZAP'];
 const LEVELS = ['EASY', 'NORMAL', 'HARD', 'INSANE'];
-const SKILL = [.62, .78, .9, .965];         // target speed relative to the car's top speed
-const WOBBLE = [.28, .12, .04, .02];          // steering noise
-const MISTAKE = [.35, .12, .04, .015];         // brain-fades per second
-const CAUTION = [1.4, 1.1, 1, .92];         // how much corners slow them
-const CATCHUP = [.7, .35, .12, .12];          // rubber banding strength vs. the leading human
-
+const SKILL = [.7, .88, .98, 1.06];        // target speed relative to the car's top speed (>1 = always flat out)
+const WOBBLE = [.28, .1, .03, 0];           // steering noise
+const MISTAKE = [.35, .08, .02, 0];         // brain-fades per second
+const GRIPF = [.52, .68, .86, .97];         // share of the car's real cornering limit they dare to use
+const LINE = [0, .3, .8, 1];                // how much they use the racing line (cut the inside of corners)
+const AWARE = [0, .5, 1, 1];                // share of bots that dodge oil / pylons and aim for boost pads
 const TRACKS = typeof module !== 'undefined' ? require('./tracks.js') : root.TRACK_DEFS;
 
 // centripetal Catmull-Rom (alpha .5): no cusps or self-loops on unevenly spaced control points
@@ -83,7 +83,7 @@ function newRace(trackIdx, laps, entries, opts) {
   for (let i = 0; i < 4; i++) {
     const e = entries[i] || { name: BOT_NAMES[i], human: false };
     let u = e.human ? e.u : null;
-    if (!u) { const b0 = [0, avg, Math.min(3, avg + 1), Math.min(3, avg + 2)][L]; u = { g: b0, a: b0, s: b0 }; const k = 'gas'[Math.random() * 3 | 0]; if (L && b0 < 3 && Math.random() < .5) u[k]++; }
+    if (!u) { const b0 = [0, avg, Math.min(3, avg + 1), 3][L]; u = { g: b0, a: b0, s: b0 }; const k = 'gas'[Math.random() * 3 | 0]; if (L && b0 < 3 && Math.random() < .5) u[k]++; }
     u = { g: clamp(u.g | 0, 0, 3), a: clamp(u.a | 0, 0, 3), s: clamp(u.s | 0, 0, 3) };
     const off = 8 + i * 5, j = N - off, q = at(tr, j, (i % 2 ? 1 : -1) * 14);
     cars.push({
@@ -92,7 +92,7 @@ function newRace(trackIdx, laps, entries, opts) {
       fin: false, ft: 0, u, wr: 0, spin: 0, spinDir: 1,
       steer: 0, gas: 0, brake: 0,
       skill: SKILL[L] + .012 * (3 - i) + Math.random() * .02, lane: (Math.random() - .5) * .9,
-      n1: Math.random() * 6.28, n2: Math.random() * 6.28, dodge: Math.random() < [0, .5, 1, 1][L], mist: 0, mistDir: 1,
+      n1: Math.random() * 6.28, n2: Math.random() * 6.28, dodge: Math.random() < AWARE[L], mist: 0, mistDir: 1,
       stuck: 0, rev: 0, lat: 0, air: 0, boost: 0, padCd: 0, rampCd: 0, oilCd: 0,
     });
   }
@@ -107,25 +107,38 @@ function aiControl(s, c, dt) {
   const tr = s.track, spd = Math.hypot(c.vx, c.vy);
   if (c.rev > 0) { c.rev -= dt; c.gas = 0; c.brake = 1; c.steer = c.revSteer; return; }
   const L = s.bots == null ? 1 : s.bots, la = 9 + spd * .05, j = c.last + la;
-  let lat = c.lane * tr.hw * .5;
-  if (c.dodge) for (const o of tr.oil) {
-    const ahead = ((o.j - c.last) % N + N) % N;
-    if (ahead < la + 30 && Math.abs(o.lat - lat) < 34) lat = clamp(o.lat + (o.lat > 0 || lat > o.lat && o.lat > -5 ? -1 : 1) * 38, -tr.hw * .72, tr.hw * .72);
+  let lat = c.lane * tr.hw * .5 * (1 - LINE[L] * .8);
+  if (LINE[L]) { // racing line: hug the inside of the corner that is coming up
+    const k0 = ((Math.floor(c.last + la * 1.3) % N) + N) % N, k1 = (k0 + Math.floor(la * 2.4)) % N, d = norm(tr.ang[k1] - tr.ang[k0]);
+    if (Math.abs(d) > .12) lat += Math.sign(d) * tr.hw * .55 * Math.min(1, Math.abs(d) / .7) * LINE[L];
   }
+  if (c.dodge) { // steer onto boost pads, around oil and pylons
+    for (const p of tr.boost) { const ah = ((p.j - c.last) % N + N) % N; if (ah < la + 28 && ah > 4 && c.padCd <= 0) lat = clamp(p.lat, -tr.hw * .7, tr.hw * .7); }
+    const obs = [];
+    for (const o of tr.oil) obs.push([((o.j - c.last) % N + N) % N, o.lat, 34]);
+    for (const q of tr.cones) obs.push([((q.j - c.last) % N + N) % N, q.lat, 23]);
+    const hit = l => obs.some(([ah, ol, cl]) => ah < la + 30 && Math.abs(ol - l) < cl);
+    if (hit(lat)) for (let off = 8; off <= tr.hw * 1.4; off += 8) { const a1 = clamp(lat + off, -tr.hw * .72, tr.hw * .72), a2 = clamp(lat - off, -tr.hw * .72, tr.hw * .72); if (!hit(a1)) { lat = a1; break; } if (!hit(a2)) { lat = a2; break; } }
+  }
+  lat = clamp(lat, -(tr.hw - 15), tr.hw - 15); // keep the car's body mostly off the walls
   const tp = at(tr, j, lat);
   const err = norm(Math.atan2(tp.y - c.y, tp.x - c.x) - c.a);
   c.steer = clamp(err * 2.4 + WOBBLE[L] * (Math.sin(s.t * 1.3 + c.n1) + Math.sin(s.t * 2.9 + c.n2)) * .5, -1, 1);
   if (c.mist > 0) { c.mist -= dt; c.steer = clamp(c.steer + c.mistDir * .7, -1, 1); }
   else if (Math.random() < MISTAKE[L] * dt) { c.mist = .45; c.mistDir = Math.random() < .5 ? -1 : 1; }
-  const i0 = ((Math.floor(c.last + la) % N) + N) % N, i1 = (i0 + Math.floor(la * 2.2)) % N;
-  const curv = Math.abs(norm(tr.ang[i1] - tr.ang[i0]));
-  let target = c.skill * maxV(c) * (1 - Math.min(.5, curv * .9 * CAUTION[L])) * (1 - Math.min(.4, Math.abs(err) * .4));
-  if (CATCHUP[L]) { // rubber band against the leading human still racing
-    let hm = -1e9; for (const o of s.cars) if (o.human && !o.autopilot && !o.fin && o.cum > hm) hm = o.cum;
-    if (hm > -1e9) { const d = c.cum - hm; if (d > 50) target *= 1 - CATCHUP[L] * .25 * Math.min(1, (d - 50) / 150); else if (d < -50) target *= 1 + CATCHUP[L] * .12 * Math.min(1, (-d - 50) / 150); }
+  // speed plan from the real physics: for every point ahead take the corner speed its radius allows and
+  // work backwards from there with the braking distance we have
+  const ds = tr.len / N, wmax = 2.9 * (1 + .04 * c.u.g) * .86;       // max turn rate (rad/s) incl. the speed penalty
+  let allow = c.skill * maxV(c) * (c.boost > 0 ? 1.4 : 1);
+  for (let k = 0; k <= 34; k += 2) {
+    const i = ((Math.floor(c.last) + k) % N + N) % N, a0 = tr.ang[(i - 4 + N) % N], a1 = tr.ang[(i + 4) % N], d = Math.abs(norm(a1 - a0));
+    if (d < .02) continue;
+    const r = 8 * ds / d, vc = wmax * r * GRIPF[L];
+    allow = Math.min(allow, Math.sqrt(vc * vc + 2 * 620 * k * ds));
   }
+  const target = allow * (1 - Math.min(.3, Math.abs(err) * .25));
   c.gas = spd < target ? 1 : 0;
-  c.brake = spd > target * 1.3 ? 1 : 0;
+  c.brake = spd > target * 1.08 ? 1 : 0;
   if (spd < 25 && s.rt > 1.5) c.stuck += dt; else c.stuck = Math.max(0, c.stuck - dt);
   if (c.stuck > .7) { c.stuck = 0; c.rev = .9; c.revSteer = c.steer > 0 ? -1 : 1; }
 }
