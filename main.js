@@ -6,7 +6,7 @@ const $ = s => document.querySelector(s);
 const cv = $('#c'), ctx = cv.getContext('2d'), ui = $('#ui');
 const STEP = 1 / 60;
 
-let cfg = { track: 0, laps: 3, name: '', sound: true, music: true, upg: true };
+let cfg = { track: 0, laps: 3, name: '', sound: true, music: true, upg: true, bots: 1 };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('ultrasprint') || '{}')); } catch (e) {}
 const PROF = 'ultrasprint-prof';
 const profiles = (() => { let p = []; try { p = JSON.parse(localStorage.getItem(PROF) || '[]'); } catch (e) {} 
@@ -277,8 +277,8 @@ const sg = skid.getContext('2d');
 
 // ---------- game control ----------
 const entriesLocal = n => Array.from({ length: n }, (_, i) => ({ name: n === 1 ? (cfg.name || 'DU') : 'P' + (i + 1), human: true, u: uOf(i) }));
-function beginGame(m, trackIdx, laps, entries) {
-  mode = m; game = Sim.newRace(trackIdx, laps, entries);
+function beginGame(m, trackIdx, laps, entries, bots) {
+  mode = m; game = Sim.newRace(trackIdx, laps, entries, { bots: bots == null ? 1 : bots });
   resultsShown = false; paused = false; banner = null; parts.length = 0; sg.clearRect(0, 0, W, H); prevCd = 99;
   ui.innerHTML = ''; controlsHint(); $('#menuBtn').hidden = m === 'demo'; $('#touch').hidden = !(m !== 'demo' && matchMedia('(pointer:coarse)').matches);
 }
@@ -288,7 +288,7 @@ function startDemo() {
 }
 function startLocal(n) {
   nLocal = n; initAudio();
-  beginGame('local', cfg.track, cfg.laps, entriesLocal(n));
+  beginGame('local', cfg.track, cfg.laps, entriesLocal(n), cfg.bots);
 }
 const canFreeze = () => mode === 'local' || (mode === 'host' && net.lobby.length <= 1);
 function setPause(v) {
@@ -312,6 +312,7 @@ function backToMenu() {
 const panel = html => { ui.innerHTML = `<div class="panel">${html}</div>`; };
 const trackRow = () => `
   <div class="row"><button data-a="tprev">◀</button><span>STRECKE<br><b>${TRACKS[cfg.track].name}</b></span><button data-a="tnext">▶</button></div>
+  <div class="row"><button data-a="bprev">◀</button><span>BOTS<br><b style="color:${['#3dff7a', '#ffd23d', '#ff8a3d', '#ff4a3d'][cfg.bots]}">${Sim.LEVELS[cfg.bots]}</b></span><button data-a="bnext">▶</button></div>
   <div class="row"><button data-a="lprev">◀</button><span>RUNDEN<br><b>${cfg.laps}</b></span><button data-a="lnext">▶</button></div>`;
 function screenMain() {
   panel(`<h1>ULTRASPRINT</h1><p class="sub">Top-Down-Arcade-Rennen · 4 Autos · bis zu 4 Spieler</p>
@@ -399,7 +400,7 @@ function screenLobby() {
 }
 function screenResults() {
   const r = Sim.rank(game), canAgain = mode !== 'client';
-  panel(`<h2>ERGEBNIS</h2><table>${r.map((i, k) => {
+  panel(`<h2>ERGEBNIS</h2><div class="sub" style="margin:-6px 0 6px">BOTS: ${Sim.LEVELS[game.bots]}</div><table>${r.map((i, k) => {
     const c = game.cars[i];
     return `<tr><td>${['🥇', '🥈', '🥉'][k] || (k + 1) + '.'}&nbsp;<span class="dot" style="background:${c.color}"></span>${esc(c.name)}${i === me && mode !== 'local' ? ' ◀' : ''}${c.best ? `<br><small style="color:#8a93a6">beste Runde ${c.best.toFixed(2)}s</small>` : ''}</td><td>${c.fin ? c.ft.toFixed(2) + 's' : 'DNF'}</td></tr>`;
   }).join('')}</table>
@@ -427,6 +428,7 @@ ui.addEventListener('click', e => {
   const T = TRACKS.length;
   if (a === 'tprev' || a === 'tnext') { cfg.track = (cfg.track + (a === 'tnext' ? 1 : T - 1)) % T; save(); if (net.peer) screenLobby(); else screenMain(); }
   else if (a === 'lprev' || a === 'lnext') { cfg.laps = Math.max(1, Math.min(9, cfg.laps + (a === 'lnext' ? 1 : -1))); save(); if (net.peer) screenLobby(); else screenMain(); }
+  else if (a === 'bprev' || a === 'bnext') { cfg.bots = (cfg.bots + (a === 'bnext' ? 1 : 3)) % 4; save(); if (net.peer) screenLobby(); else screenMain(); }
   else if (a === 'solo') startLocal(1);
   else if (a === 'local2') startLocal(2);
   else if (a === 'local3') startLocal(3);
@@ -495,8 +497,8 @@ function hostStart() {
   const entries = net.lobby.map((p, i) => ({ name: p.name, human: true, u: !cfg.upg ? null : i === 0 ? profiles[0].u : p.u }));
   entries.forEach(e => { if (!e.u) e.u = { g: 0, a: 0, s: 0 }; });
   me = 0;
-  beginGame('host', cfg.track, cfg.laps, entries);
-  net.lobby.forEach((p, i) => p.conn && p.conn.send({ t: 'start', track: cfg.track, laps: cfg.laps, entries, you: i }));
+  beginGame('host', cfg.track, cfg.laps, entries, cfg.bots);
+  net.lobby.forEach((p, i) => p.conn && p.conn.send({ t: 'start', track: cfg.track, laps: cfg.laps, bots: cfg.bots, entries, you: i }));
   snapT = 0;
 }
 function joinOnline(code) {
@@ -511,7 +513,7 @@ function joinOnline(code) {
     conn.on('open', () => { conn.send({ t: 'hello', name: cfg.name || 'GAST', u: profiles[0].u }); net.lobby = ['…']; screenLobby(); });
     conn.on('data', m => {
       if (m.t === 'lobby') { net.lobby = m.names; if (!game || mode === 'demo') screenLobby(); }
-      else if (m.t === 'start') { me = m.you; beginGame('client', m.track, m.laps, m.entries); inT = 0; }
+      else if (m.t === 'start') { me = m.you; beginGame('client', m.track, m.laps, m.entries, m.bots); inT = 0; }
       else if (m.t === 's' && game && mode === 'client') Sim.applySnap(game, m);
       else if (m.t === 'full') { toast('Rennen ist voll oder läuft bereits'); backToMenu(); }
     });
@@ -592,7 +594,7 @@ function records() {
   game.cars.forEach((c, i) => {
     const p = mode === 'local' ? (i < nLocal ? i : -1) : (i === me ? 0 : -1);
     if (p < 0) return;
-    const pos = rk.indexOf(i), bonus = c.fin ? [3, 2, 1, 0][pos] : 0, got = c.wr + bonus;
+    const pos = rk.indexOf(i), bonus = c.fin ? Math.max(0, [3, 2, 1, 0][pos] + (pos === 0 ? [-1, 0, 1, 2][game.bots] : 0)) : 0, got = c.wr + bonus;
     profiles[p].wr += got; wr.push(got);
   });
   saveProf();

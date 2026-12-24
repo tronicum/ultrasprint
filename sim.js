@@ -4,6 +4,12 @@
 const W = 1000, H = 640, N = 480;
 const COLORS = ['#ff4a3d', '#3d8bff', '#ffd23d', '#3dff7a'];
 const BOT_NAMES = ['TURBO', 'NITRO', 'DRIFTER', 'ZAP'];
+const LEVELS = ['EASY', 'NORMAL', 'HARD', 'INSANE'];
+const SKILL = [.62, .78, .9, 1.02];         // target speed relative to the car's top speed
+const WOBBLE = [.28, .12, .04, 0];          // steering noise
+const MISTAKE = [.35, .12, .04, 0];         // brain-fades per second
+const CAUTION = [1.4, 1.1, 1, .88];         // how much corners slow them
+const CATCHUP = [.7, .35, .12, 0];          // rubber banding strength vs. the leading human
 
 const TRACKS = typeof module !== 'undefined' ? require('./tracks.js') : root.TRACK_DEFS;
 
@@ -69,14 +75,15 @@ function closest(tr, x, y, hint, win) {
   return { p: bj + bt, d: Math.sqrt(best), px: bx, py: by };
 }
 
-function newRace(trackIdx, laps, entries) {
+function newRace(trackIdx, laps, entries, opts) {
+  const L = clamp(opts && opts.bots != null ? opts.bots | 0 : 1, 0, 3);
   const tr = buildTrack(trackIdx), cars = [];
   const hs = entries.filter(e => e.human), lv = u => u ? u.g + u.a + u.s : 0;
   const avg = hs.length ? Math.min(3, Math.floor(hs.reduce((t, e) => t + lv(e.u), 0) / hs.length / 3 * .9)) : 1;
   for (let i = 0; i < 4; i++) {
     const e = entries[i] || { name: BOT_NAMES[i], human: false };
     let u = e.human ? e.u : null;
-    if (!u) { u = { g: avg, a: avg, s: avg }; const k = 'gas'[Math.random() * 3 | 0]; if (avg < 3 && Math.random() < .5) u[k]++; }
+    if (!u) { const b0 = [0, avg, Math.min(3, avg + 1), 3][L]; u = { g: b0, a: b0, s: b0 }; const k = 'gas'[Math.random() * 3 | 0]; if (L && b0 < 3 && Math.random() < .5) u[k]++; }
     u = { g: clamp(u.g | 0, 0, 3), a: clamp(u.a | 0, 0, 3), s: clamp(u.s | 0, 0, 3) };
     const off = 8 + i * 5, j = N - off, q = at(tr, j, (i % 2 ? 1 : -1) * 14);
     cars.push({
@@ -84,11 +91,12 @@ function newRace(trackIdx, laps, entries) {
       x: q.x, y: q.y, a: q.a, vx: 0, vy: 0, last: j, cum: -off,
       fin: false, ft: 0, u, wr: 0, spin: 0, spinDir: 1,
       steer: 0, gas: 0, brake: 0,
-      skill: .86 + .04 * (3 - i) + Math.random() * .03, lane: (Math.random() - .5) * .9,
-      stuck: 0, rev: 0, lat: 0, air: 0, boost: 0, padCd: 0, rampCd: 0,
+      skill: SKILL[L] + .012 * (3 - i) + Math.random() * .02, lane: (Math.random() - .5) * .9,
+      n1: Math.random() * 6.28, n2: Math.random() * 6.28, dodge: Math.random() < [0, .5, 1, 1][L], mist: 0, mistDir: 1,
+      stuck: 0, rev: 0, lat: 0, air: 0, boost: 0, padCd: 0, rampCd: 0, oilCd: 0,
     });
   }
-  return { track: tr, laps, cars, ph: 'count', cd: 3.5, t: 0, rt: 0, endAt: 0, pk: [], pkT: 4, cones: tr.cones.map(q => ({ x: q.x, y: q.y, vx: 0, vy: 0 })), hasHuman: cars.some(c => c.human) };
+  return { track: tr, laps, bots: L, cars, ph: 'count', cd: 3.5, t: 0, rt: 0, endAt: 0, pk: [], pkT: 4, cones: tr.cones.map(q => ({ x: q.x, y: q.y, vx: 0, vy: 0 })), hasHuman: cars.some(c => c.human) };
 }
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -98,18 +106,24 @@ const maxV = c => 330 * (1 + .06 * c.u.s);
 function aiControl(s, c, dt) {
   const tr = s.track, spd = Math.hypot(c.vx, c.vy);
   if (c.rev > 0) { c.rev -= dt; c.gas = 0; c.brake = 1; c.steer = c.revSteer; return; }
-  const la = 9 + spd * .05, j = c.last + la;
+  const L = s.bots == null ? 1 : s.bots, la = 9 + spd * .05, j = c.last + la;
   let lat = c.lane * tr.hw * .5;
-  for (const o of tr.oil) {
+  if (c.dodge) for (const o of tr.oil) {
     const ahead = ((o.j - c.last) % N + N) % N;
     if (ahead < la + 30 && Math.abs(o.lat - lat) < 34) lat = clamp(o.lat + (o.lat > 0 || lat > o.lat && o.lat > -5 ? -1 : 1) * 38, -tr.hw * .72, tr.hw * .72);
   }
   const tp = at(tr, j, lat);
   const err = norm(Math.atan2(tp.y - c.y, tp.x - c.x) - c.a);
-  c.steer = clamp(err * 2.4, -1, 1);
+  c.steer = clamp(err * 2.4 + WOBBLE[L] * (Math.sin(s.t * 1.3 + c.n1) + Math.sin(s.t * 2.9 + c.n2)) * .5, -1, 1);
+  if (c.mist > 0) { c.mist -= dt; c.steer = clamp(c.steer + c.mistDir * .7, -1, 1); }
+  else if (Math.random() < MISTAKE[L] * dt) { c.mist = .45; c.mistDir = Math.random() < .5 ? -1 : 1; }
   const i0 = ((Math.floor(c.last + la) % N) + N) % N, i1 = (i0 + Math.floor(la * 2.2)) % N;
   const curv = Math.abs(norm(tr.ang[i1] - tr.ang[i0]));
-  const target = c.skill * maxV(c) * (1 - Math.min(.5, curv * .9)) * (1 - Math.min(.4, Math.abs(err) * .4));
+  let target = c.skill * maxV(c) * (1 - Math.min(.5, curv * .9 * CAUTION[L])) * (1 - Math.min(.4, Math.abs(err) * .4));
+  if (CATCHUP[L]) { // rubber band against the leading human still racing
+    let hm = -1e9; for (const o of s.cars) if (o.human && !o.autopilot && !o.fin && o.cum > hm) hm = o.cum;
+    if (hm > -1e9) { const d = c.cum - hm; if (d > 50) target *= 1 - CATCHUP[L] * .25 * Math.min(1, (d - 50) / 150); else if (d < -50) target *= 1 + CATCHUP[L] * .12 * Math.min(1, (-d - 50) / 150); }
+  }
   c.gas = spd < target ? 1 : 0;
   c.brake = spd > target * 1.3 ? 1 : 0;
   if (spd < 25 && s.rt > 1.5) c.stuck += dt; else c.stuck = Math.max(0, c.stuck - dt);
@@ -119,7 +133,7 @@ function aiControl(s, c, dt) {
 function drive(s, c, dt) {
   const tr = s.track, ca = Math.cos(c.a), sa = Math.sin(c.a);
   let v = c.vx * ca + c.vy * sa, lat = -c.vx * sa + c.vy * ca;
-  c.padCd -= dt; c.rampCd -= dt;
+  c.padCd -= dt; c.rampCd -= dt; c.oilCd -= dt;
   const mv = maxV(c) * (c.boost > 0 ? 1.4 : 1), acc = 380 * (1 + .09 * c.u.a);
   if (c.boost > 0) { c.boost -= dt; if (v < mv) v += 520 * dt; }
   if (c.air > 0) {
@@ -196,7 +210,7 @@ function step(s, dt) {
   // oil + pickups
   for (const c of s.cars) {
     if (c.spin > 0 || c.air > 0) continue;
-    for (const o of s.track.oil) if ((c.x - o.x) ** 2 + (c.y - o.y) ** 2 < o.r * o.r) { c.spin = 1; c.spinDir = Math.random() < .5 ? -1 : 1; break; }
+    if (c.oilCd <= 0) for (const o of s.track.oil) if ((c.x - o.x) ** 2 + (c.y - o.y) ** 2 < o.r * o.r) { c.spin = 1; c.oilCd = 2.5; c.spinDir = Math.random() < .5 ? -1 : 1; break; }
     for (let k = s.pk.length - 1; k >= 0; k--) {
       const p = s.pk[k];
       if ((c.x - p.x) ** 2 + (c.y - p.y) ** 2 < 18 * 18) { c.wr++; s.pk.splice(k, 1); }
@@ -253,6 +267,6 @@ function applySnap(s, m) {
   });
 }
 
-root.Sim = { W, H, N, TRACKS, COLORS, buildTrack, at, closest, newRace, step, rank, snap, applySnap };
+root.Sim = { W, H, N, TRACKS, COLORS, LEVELS, buildTrack, at, closest, newRace, step, rank, snap, applySnap };
 if (typeof module !== 'undefined') module.exports = root.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);
